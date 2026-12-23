@@ -1,4 +1,5 @@
 import hashlib
+import json
 import time
 import re
 from datetime import datetime, timezone
@@ -167,12 +168,6 @@ def clean_book_record(raw: dict) -> BookRecord:
         fetched_at=raw["fetched_at"],
     )
 
-
-
-
-
-
-
 if __name__ == "__main__":
     pairs = discover_book_urls(max_pages=3)
     records: list[BookRecord] = []
@@ -187,7 +182,13 @@ if __name__ == "__main__":
         except (FileNotFoundError, PermissionError, RuntimeError, ValueError, ValidationError) as exc:
             failures.append((book_url, str(exc)))
             print(f"  [{index}/{len(pairs)}] failed {book_url}: {exc}")
+    
+    out_dir = Path("output")
+    out_file = out_dir / "books.json"
+    payload = [record.model_dump(mode="json") for record in records]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print(f"parsed={len(records)}, failures={len(failures)}")
-    for record in records:
-        print(record.model_dump_json())
+    print(f"Wrote {len(payload)} records to {out_file}")
