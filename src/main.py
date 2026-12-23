@@ -1,5 +1,6 @@
 import hashlib
 import time
+import re
 from datetime import datetime, timezone
 import urllib.robotparser
 from pathlib import Path
@@ -7,6 +8,7 @@ from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
+from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
 BASE_URL = "https://books.toscrape.com"
 USER_AGENT = "FlyRankLearningScraper/1.0 (student project; contact: emanshahzad985@gamil.com)"
@@ -20,7 +22,7 @@ RATING_WORDS = {"One": 1, "Two": 2, "Three": 3, "Four": 4, "Five": 5}
 
 def allowed_to_fetch(url: str) -> bool:
     rp = urllib.robotparser.RobotFileParser()
-    response = requests.get(f"{BASE_URL}/robots.txt", headers=HEADERS, timeout=10)
+    response = requests.get(urljoin(BASE_URL + "/", "/robots.txt"), headers=HEADERS, timeout=10)
     if response.status_code == 200:
         rp.parse(response.text.splitlines())
     else:
@@ -120,8 +122,72 @@ def parse_book_detail(html: str, product_url: str, source_page: str) -> dict:
         "source_page": source_page,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
+
+class BookRecord(BaseModel):
+    title: str = Field(min_length=1)
+    product_url: HttpUrl
+    price_text: str
+    price_gbp: float = Field(gt=0)
+    availability_text: str
+    in_stock: bool
+    stock_count: int = Field(ge=0)
+    rating_text: str 
+    rating: int = Field(ge=1, le=5)
+    description: str | None = None
+    source_page: HttpUrl
+    fetched_at: str
+
+def clean_book_record(raw: dict) -> BookRecord:
+    """Normalize raw scraped text and validate against the BookRecord schema"""
+    price_match = re.search(r"(\d+(?:\.\d+)?)", raw["price_text"])
+    if not price_match:
+        raise ValueError(f"Could not parse price form: {raw['price_text']}")
+    
+    availability_text = " ".join(raw["availability_text"].split())
+    stock_match = re.search(r"\((\d+)\s+available\)", availability_text, re.IGNORECASE)
+    in_stock = "in stock" in availability_text.lower()
+    stock_count = int(stock_match.group(1)) if stock_match else (0 if not in_stock else 1)
+
+    rating_text = raw["rating_text"]
+    if rating_text not in RATING_WORDS:
+        raise ValueError(f"Unknown rating: {rating_text!r}")
+
+    return BookRecord(
+        title=raw["title"],
+        product_url=raw["product_url"],
+        price_text=raw["price_text"],
+        price_gbp=float(price_match.group(1)),
+        availability_text=availability_text,
+        in_stock=in_stock,
+        stock_count=stock_count,
+        rating_text=rating_text,
+        rating=RATING_WORDS[rating_text],
+        description=raw.get("description"),
+        source_page=raw["source_page"],
+        fetched_at=raw["fetched_at"],
+    )
+
+
+
+
+
+
+
 if __name__ == "__main__":
     pairs = discover_book_urls(max_pages=3)
-    first_url, first_source = pairs[0]
-    book_html = fetch_page(first_url)
-    print(parse_book_detail(book_html, first_url, first_source))
+    records: list[BookRecord] = []
+    failures: list[tuple[str, str]] = []
+
+    for index, (book_url, source_page) in enumerate(pairs, start=1):
+        try:
+            book_html = fetch_page(book_url)
+            raw = parse_book_detail(book_html, book_url, source_page)
+            records.append(clean_book_record(raw))
+            print(f"  [{index}/{len(pairs)}] parsed {raw['title']}")
+        except (FileNotFoundError, PermissionError, RuntimeError, ValueError, ValidationError) as exc:
+            failures.append((book_url, str(exc)))
+            print(f"  [{index}/{len(pairs)}] failed {book_url}: {exc}")
+
+    print(f"parsed={len(records)}, failures={len(failures)}")
+    for record in records:
+        print(record.model_dump_json())
