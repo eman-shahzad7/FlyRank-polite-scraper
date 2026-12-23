@@ -1,5 +1,6 @@
 import hashlib
 import time
+from datetime import datetime, timezone
 import urllib.robotparser
 from pathlib import Path
 from urllib.parse import urljoin
@@ -85,6 +86,42 @@ def discover_book_urls(max_pages: int=3) -> list[tuple[str, str]]:
     print(f"catalogue_pages={pages_visited}, discovered={len(discovered)}, unique_urls={len(unique_pairs)}")
     return unique_pairs
 
+def parse_book_detail(html: str, product_url: str, source_page: str) -> dict:
+    """Extract raw fields from a single book detail page."""
+    soup = BeautifulSoup(html, "html.parser")
+    main = soup.select_one("div.product_main")
+    if not main:
+        raise ValueError(f"Missing product_main on {product_url}")
 
+    title = main.select_one("h1").get_text(strip=True)
+    price_text =main.select_one("p.price_color").get_text(strip=True)
+    availability_text = " ".join(main.select_one("p.instock.availability").get_text().split())
+
+    rating_el = main.select_one("p.star-rating")
+    rating_classes = rating_el.get("class", []) if rating_el else []
+    rating_text = ""
+    for c in rating_classes:
+        if c != "star-rating":
+            rating_text = c
+            break
+
+
+    desc_header = soup.select_one("#product_description")
+    desc_p = desc_header.find_next_sibling("p") if desc_header else None
+    description = " ".join(desc_p.get_text().split()) if desc_p else None
+
+    return {
+        "title": title,
+        "product_url": product_url,
+        "price_text": price_text,
+        "availability_text": availability_text,
+        "rating_text": rating_text,
+        "description": description,
+        "source_page": source_page,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+    }
 if __name__ == "__main__":
-    discover_book_urls(max_pages=3)
+    pairs = discover_book_urls(max_pages=3)
+    first_url, first_source = pairs[0]
+    book_html = fetch_page(first_url)
+    print(parse_book_detail(book_html, first_url, first_source))
