@@ -10,3 +10,10 @@ A polite, cached scraping pipeline built with python, Requests, BeautifulSoup, a
 * **Data collected:** Book Title, absolute product URL, raw `price_text`, numeric `price_gbp`, `availability_text`, `rating_text`, `description`, `source_page`, and `fetched_at`` timestamp.
 * **robots.txt check:** Requesting `https://toscrape.com` returns `404 Not Found` (no `robots.txt` file found).
 * **Safety commitment:** I will not reuse this code on another site without checking its rule and terms first.
+
+
+# How to run
+
+1. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
